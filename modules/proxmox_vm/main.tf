@@ -15,8 +15,10 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   cpu {
     cores = var.cpu_cores
-    # x86-64-v2-AES: modern CPU profile with AES-NI for faster TLS/etcd encryption
-    type = "x86-64-v2-AES"
+    # x86-64-v3: AES-NI plus AVX/AVX2, which MongoDB 5+ (Stoat) requires.
+    # Needs a Haswell-or-newer host; a running VM picks it up on a full
+    # stop/start.
+    type = "x86-64-v3"
   }
 
   memory {
