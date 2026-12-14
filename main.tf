@@ -198,6 +198,19 @@ locals {
         name       = "local-path-provisioner"
         volumeType = "directory"
       }),
+      # Kubelets request their serving certificate from the cluster CA
+      # (a kubernetes.io/kubelet-serving CSR) instead of signing their own,
+      # so metrics-server can verify them. homelab-apps'
+      # kubelet-serving-cert-approver approves the requests: it must be
+      # running before this is applied, or the kubelets have no serving
+      # certificate and kubectl logs/exec fail. Talos' guide uses the
+      # rotate-server-certificates flag, which the kubelet deprecates in
+      # favor of this config field.
+      yamlencode({
+        apiVersion = "v1alpha1"
+        kind       = "KubeletConfig"
+        config     = { serverTLSBootstrap = true }
+      }),
     ]),
   ]
 
