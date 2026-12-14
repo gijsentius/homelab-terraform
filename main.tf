@@ -45,6 +45,14 @@ resource "proxmox_download_file" "talos_iso" {
   url       = "https://factory.talos.dev/image/${var.talos_schematic_id}/${var.talos_version}/metal-amd64.iso"
   file_name = "talos-${var.talos_version}-${substr(var.talos_schematic_id, 0, 8)}.iso"
   overwrite = false
+
+  # The ISO only boots a brand-new VM, which then installs the installer
+  # image from its machine config (talos_version below). Keep the downloaded
+  # one when talos_version changes instead of replacing a file the VMs still
+  # have mounted; upgrades go through scripts/talos-upgrade.sh.
+  lifecycle {
+    ignore_changes = [url, file_name]
+  }
 }
 
 # ============================================================
@@ -141,6 +149,12 @@ resource "terraform_data" "vm_reboot" {
 
 resource "talos_machine_secrets" "this" {
   talos_version = var.talos_version
+
+  # The cluster's CA and keys: a Talos upgrade (talos_version bump) must
+  # never put them up for replacement.
+  lifecycle {
+    ignore_changes = [talos_version]
+  }
 }
 
 # ============================================================

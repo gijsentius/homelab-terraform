@@ -1,0 +1,50 @@
+// Renovate (https://docs.renovatebot.com): pull requests for the versions in
+// versions.auto.tfvars (Talos, Kubernetes, the bootstrap Argo CD chart),
+// provider constraints in versions.tf, and GitHub Actions. Nothing merges on
+// its own: merging changes no node until scripts/talos-upgrade.sh and
+// 'tofu apply' run, and those are yours to start.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", ":dependencyDashboard"],
+  timezone: "Europe/Amsterdam",
+  enabledManagers: ["terraform", "custom.regex", "github-actions"],
+  labels: ["dependencies"],
+  minimumReleaseAge: "3 days",
+  minimumReleaseAgeBehaviour: "timestamp-optional",
+
+  customManagers: [
+    {
+      // # renovate: datasource=<ds> depName=<name> [registryUrl=<url>]
+      // key = "<version>"
+      customType: "regex",
+      description: "Versions annotated in versions.auto.tfvars",
+      managerFilePatterns: ["/(^|/)versions\\.auto\\.tfvars$/"],
+      matchStrings: [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+registryUrl=(?<registryUrl>\\S+))?\\s*\\n[a-z_]+\\s*=\\s*\"(?<currentValue>[^\"]+)\"",
+      ],
+    },
+  ],
+
+  packageRules: [
+    {
+      matchPackageNames: ["siderolabs/talos"],
+      prBodyNotes: [
+        "After merging: `SITE=<site> ./scripts/talos-upgrade.sh` for each site, then `SITE=<site> ./scripts/tofu.sh apply`. Upgrade talosctl to this version first. Check the release notes for breaking machine config changes.",
+      ],
+    },
+    {
+      matchPackageNames: ["kubernetes/kubernetes"],
+      // Only stable releases; minors must be in Talos' supported range.
+      allowedVersions: "/^v\\d+\\.\\d+\\.\\d+$/",
+      prBodyNotes: [
+        "Check that Talos `talos_version` supports this Kubernetes version (Talos release notes / support matrix). After merging: `SITE=<site> ./scripts/talos-upgrade.sh --k8s-only` for each site, then `tofu apply`.",
+      ],
+    },
+    {
+      matchPackageNames: ["argo-cd"],
+      prBodyNotes: [
+        "Only used to bootstrap a new cluster. Keep it equal to homelab-apps `infrastructure/argocd/Chart.yaml`.",
+      ],
+    },
+  ],
+}

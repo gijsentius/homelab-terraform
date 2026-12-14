@@ -25,7 +25,8 @@ proxmox_iso_datastore_id = "local"      # For ISO files (must support 'iso'    c
 # Talos image
 # ============================================================
 
-talos_version = "v1.14.4"  # v1.14+ required (multi-document machine config)
+# talos_version and kubernetes_version are in versions.auto.tfvars (shared by
+# every site, bumped by Renovate); don't set them here.
 
 # Generate your schematic at https://factory.talos.dev/
 # Add 'siderolabs/qemu-guest-agent' at minimum for Proxmox.
@@ -38,8 +39,7 @@ talos_schematic_id = "ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d6
 
 # Must differ per site: it names the kubeconfig context (admin@<cluster_name>)
 # and the Talos context, so two sites with the same name collide.
-cluster_name       = "homelab"
-kubernetes_version = "v1.37.1"
+cluster_name = "homelab"
 
 # VIP for the Kubernetes API server — floats between healthy control plane nodes.
 # Only useful with 3+ control planes. Leave empty for a single control plane.

@@ -37,7 +37,9 @@ variables.tf                Input variables with descriptions
 outputs.tf                  VM MAC addresses, kubeconfig/talosconfig paths
 providers.tf                Provider configuration
 versions.tf                 Provider version constraints
+versions.auto.tfvars        Talos, Kubernetes and bootstrap Argo CD versions, every site (Renovate bumps them)
 terraform.tfvars.example    Copy to <site>.tfvars (site-a.tfvars, ...) and fill in
+renovate.json5              Renovate: PRs for the versions above, providers and Actions
 .sops.yaml                  age public keys that secrets.enc.yaml is encrypted to
 secrets.enc.yaml            sops-encrypted secrets (Proxmox token, Tailscale OAuth, Cloudflare token)
 secrets.<site>.enc.yaml     Optional per-site overrides of secrets.enc.yaml
@@ -46,6 +48,7 @@ modules/
   proxmox_vm/               Creates one Proxmox VM from a Talos ISO
 scripts/
   tofu.sh                   Runs tofu for $SITE: its workspace, <site>.tfvars and decrypted secrets
+  talos-upgrade.sh          Upgrades $SITE's nodes to the Talos/Kubernetes versions in versions.auto.tfvars
   fritzbox-reserve-ips.sh   Optional, standalone: create FRITZ!Box DHCP reservations from a MAC → IP file
 charts/
   argocd-root/              Argo CD repo Secret + root Application (bump version on change)
@@ -604,6 +607,37 @@ talosctl --nodes 192.168.1.110 logs kubelet
 ```
 
 ---
+
+## Upgrading Talos and Kubernetes
+
+The versions every site runs are in `versions.auto.tfvars` (committed, loaded
+for every site; `scripts/tofu.sh` refuses a `<site>.tfvars` that sets them
+too). Renovate opens a PR when Talos, Kubernetes or the bootstrap Argo CD chart
+has a new release; the `validate` check (`tofu fmt`, `tofu validate`,
+shellcheck) runs on it. Nothing merges on its own.
+
+Merging changes no node. Per site, after merging:
+
+1. Upgrade `talosctl` on this machine to the new Talos version (the script
+   refuses an older one).
+2. `SITE=<site> ./scripts/talos-upgrade.sh --dry-run` shows each node's
+   current version and what will change. Then without `--dry-run`: it upgrades
+   the workers one at a time, then the control plane, with the installer image
+   for the site's schematic (Talos cordons and drains each node, reboots it,
+   and the script waits until it's Ready and the cluster healthy). Then
+   Kubernetes with `talosctl upgrade-k8s`. `--talos-only` / `--k8s-only` do
+   one of the two.
+3. `SITE=<site> ./scripts/tofu.sh apply`, so the machine configs Terraform
+   holds name the new versions too.
+
+With one control plane node (site-a), the Kubernetes API is down while it
+reboots; workloads keep running. A Kubernetes bump must be in the range the
+Talos version supports (Talos release notes); upgrade Talos first when a new
+Kubernetes minor needs it.
+
+Changing `talos_version` doesn't replace the Talos ISO on Proxmox (only a new
+VM boots it, and installs the configured version) or the cluster secrets
+(`ignore_changes` on both).
 
 ## Adding another site
 
