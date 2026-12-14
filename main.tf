@@ -205,9 +205,36 @@ locals {
     taints     = { "node-role.kubernetes.io/control-plane" = { "$patch" = "delete" } }
   })
 
+  # Metrics for kube-prometheus-stack (homelab-apps infrastructure/
+  # kube-prometheus-stack). By default Talos binds these to 127.0.0.1, which
+  # Prometheus can't reach:
+  # - kube-controller-manager (10257) and kube-scheduler (10259): HTTPS, and
+  #   /metrics needs a token Kubernetes authorizes (Prometheus has one), so
+  #   listening on all interfaces only exposes authenticated endpoints.
+  # - etcd: an extra plain-HTTP listener on 2381 that serves only /metrics
+  #   and /health; client traffic stays on 2379 with mutual TLS. etcd has no
+  #   Talos 1.14 document yet, so this is still the v1alpha1 cluster.etcd field.
+  control_plane_metrics_patch = join("---\n", [
+    yamlencode({
+      apiVersion = "v1alpha1"
+      kind       = "KubeControllerManagerConfig"
+      extraArgs  = { "bind-address" = "0.0.0.0" }
+    }),
+    yamlencode({
+      apiVersion = "v1alpha1"
+      kind       = "KubeSchedulerConfig"
+      extraArgs  = { "bind-address" = "0.0.0.0" }
+    }),
+    yamlencode({
+      cluster = {
+        etcd = { extraArgs = { "listen-metrics-urls" = "http://0.0.0.0:2381" } }
+      }
+    }),
+  ])
+
   control_plane_config_patches = concat(
     local.common_config_patches,
-    [local.kube_proxy_patch],
+    [local.kube_proxy_patch, local.control_plane_metrics_patch],
     local.allow_scheduling_on_cp ? [local.allow_scheduling_patch] : [],
   )
 
