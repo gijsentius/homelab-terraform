@@ -48,12 +48,12 @@ variable "proxmox_iso_datastore_id" {
 
 variable "talos_version" {
   description = <<-EOT
+    Set in versions.auto.tfvars (shared by every site, bumped by Renovate).
     Talos Linux version to deploy. See https://github.com/siderolabs/talos/releases
     Must be v1.14 or newer: the machine config patches in main.tf use the
     multi-document config format (HostnameConfig, UnattendedInstallConfig, ...).
   EOT
   type        = string
-  default     = "v1.14.4"
 }
 
 variable "talos_schematic_id" {
@@ -78,12 +78,12 @@ variable "cluster_name" {
 
 variable "kubernetes_version" {
   description = <<-EOT
+    Set in versions.auto.tfvars (shared by every site, bumped by Renovate).
     Kubernetes version to install. Must be compatible with your Talos version —
     check the Talos release notes for the supported range.
     v1.37.1 is the default Kubernetes version for Talos v1.14.4.
   EOT
   type        = string
-  default     = "v1.37.1"
 }
 
 variable "cluster_vip" {
@@ -249,8 +249,8 @@ variable "argocd_github_repo" {
 
     Leave empty to skip all GitHub and ArgoCD setup.
   EOT
-  type    = string
-  default = ""
+  type        = string
+  default     = ""
 }
 
 variable "argocd_repo_revision" {
@@ -261,13 +261,13 @@ variable "argocd_repo_revision" {
 
 variable "argocd_chart_version" {
   description = <<-EOT
+    Set in versions.auto.tfvars (shared by every site, bumped by Renovate).
     Version of the upstream argo-cd chart (argoproj/argo-helm) to bootstrap.
     Must match the version pinned in infrastructure/argocd/Chart.yaml in the
     mono repo — after bootstrap, ArgoCD reconciles its own Helm release from
     git using that pin, not this variable, so keep the two in sync manually.
   EOT
   type        = string
-  default     = "10.10.5"
 }
 
 # ============================================================

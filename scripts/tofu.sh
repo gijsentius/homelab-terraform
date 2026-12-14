@@ -36,6 +36,14 @@ if [[ "${1:-}" != "init" && ! -f "$var_file" ]]; then
   exit 1
 fi
 
+# Versions live in versions.auto.tfvars for every site. -var-file is read
+# after it, so the same key in <site>.tfvars would silently win.
+if [[ -f "$var_file" ]] && grep -qE '^\s*(talos_version|kubernetes_version|argocd_chart_version)\s*=' "$var_file"; then
+  echo "$var_file sets a version that belongs in versions.auto.tfvars; remove it there:" >&2
+  grep -nE '^\s*(talos_version|kubernetes_version|argocd_chart_version)\s*=' "$var_file" >&2
+  exit 1
+fi
+
 # Only the commands that take variables get -var-file; tofu rejects it on the
 # others (output, state, ...).
 for cmd in plan apply destroy import refresh console; do

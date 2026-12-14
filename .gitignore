@@ -7,6 +7,8 @@
 # Variable files — contain your actual secrets and IP addresses
 *.tfvars
 !*.tfvars.example
+# Versions shared by every site, bumped by Renovate
+!versions.auto.tfvars
 
 # Terraform working directory
 .terraform/
