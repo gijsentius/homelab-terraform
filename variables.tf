@@ -240,9 +240,9 @@ variable "argocd_github_repo" {
     When set, Terraform will:
       1. Generate an ED25519 SSH key pair
       2. Upload the public key as a read-only deploy key to this repo
-      3. Clone the repo into .homelab-apps-checkout/
-      4. Install ArgoCD, then the repo's apps/ chart (repo credential Secret,
-         AppProject and ApplicationSet)
+      3. Install ArgoCD, then charts/argocd-root: the repo credential Secret
+         and the root Application, which syncs the repo's bootstrap/ chart
+         (AppProject and ApplicationSet)
 
     Requires GITHUB_TOKEN to be set in your environment:
       export GITHUB_TOKEN=$(gh auth token)

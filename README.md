@@ -14,12 +14,12 @@ tofu apply
   ├── Bootstraps etcd
   ├── Retrieves kubeconfig and talosconfig
   ├── Uploads an SSH deploy key to your GitHub mono repo
-  ├── Clones the mono repo into .homelab-apps-checkout/
   ├── Installs ArgoCD (upstream argo-cd chart)
-  ├── Installs the homelab-bootstrap Helm chart (apps/ in the mono repo)
+  ├── Installs charts/argocd-root
   │     ├── ArgoCD repo credential Secret (SSH deploy key)
-  │     ├── AppProject
-  │     └── ApplicationSet → ArgoCD discovers and deploys everything else
+  │     └── Root Application 'bootstrap' → syncs bootstrap/ in the mono repo:
+  │           AppProject + ApplicationSet → ArgoCD deploys everything else,
+  │           ArgoCD itself included
   ├── Creates the tailscale-operator OAuth Secret (if configured)
   └── Creates the NFS server VM and configures its export (if nfs_server is set)
 ```
@@ -47,7 +47,8 @@ modules/
 scripts/
   tofu.sh                   Runs tofu for $SITE: its workspace, <site>.tfvars and decrypted secrets
   fritzbox-reserve-ips.sh   Optional, standalone: create FRITZ!Box DHCP reservations from a MAC → IP file
-.homelab-apps-checkout/     Gitignored — mono repo, re-cloned on every apply
+charts/
+  argocd-root/              Argo CD repo Secret + root Application (bump version on change)
 ```
 
 ## Secrets and state
@@ -278,16 +279,42 @@ Terraform will, in order:
 3. Apply machine configs to all nodes (they reboot and configure themselves)
 4. Bootstrap etcd on the first control plane node
 5. Retrieve `kubeconfig` and `talosconfig`
-6. Upload the SSH deploy key and clone the mono repo into `.homelab-apps-checkout/`
+6. Upload the SSH deploy key
 7. Install ArgoCD from the upstream `argo-cd` chart
-8. Install the `homelab-bootstrap` Helm chart (`apps/` in the mono repo) which deploys:
+8. Install `charts/argocd-root`, which deploys:
    - The ArgoCD repo credential Secret (SSH deploy key)
-   - The `homelab` AppProject
-   - The `infrastructure` ApplicationSet
+   - The root Application `bootstrap`, which syncs `bootstrap/` in the mono
+     repo: the `homelab` AppProject and the `infrastructure` ApplicationSet
 9. Create the `operator-oauth` Secret in the `tailscale` namespace (if `tailscale_oauth_client_id` is set)
 10. Create the NFS server VM and configure its export (if `nfs_server` is set — see [NFS storage](#nfs-storage))
 
 ArgoCD immediately begins syncing the mono repo and deploying infrastructure in phase order.
+From then on Argo CD manages everything from git, itself and its ApplicationSet
+included: Terraform is only needed again for the cluster itself, the deploy
+key, or to change the repo, revision or site.
+
+### Migrating to the root Application (clusters bootstrapped before it)
+
+Clusters bootstrapped earlier have a `homelab-bootstrap` Helm release that
+Terraform installed from a clone of the mono repo. Once per site:
+
+1. Push the mono repo with `bootstrap/` (it was `apps/`).
+2. `SITE=<site> ./scripts/tofu.sh apply`. The plan shows `helm_release.homelab_bootstrap`
+   and `terraform_data.homelab_apps_checkout` being *removed from state*, not
+   destroyed, and `helm_release.argocd_root` being created. Argo CD's
+   `bootstrap` Application then takes over the existing ApplicationSet and
+   AppProject; check it is Synced:
+   `kubectl -n argocd get application bootstrap`.
+3. Delete what the old release leaves behind: its old repo Secret (the new
+   one is `homelab-apps-repo`) and its Helm history. Don't run
+   `helm uninstall`: that would delete the ApplicationSet.
+   ```bash
+   kubectl -n argocd delete secret homelab-repo
+   kubectl -n argocd delete secret -l owner=helm,name=homelab-bootstrap
+   ```
+4. `rm -rf .homelab-apps-checkout`
+
+When every site is done, the two `removed` blocks in `main.tf` can go.
 
 This takes **10–15 minutes** end to end.
 
@@ -582,7 +609,7 @@ talosctl --nodes 192.168.1.110 logs kubelet
 
 Every site is its own cluster with its own state, set by `SITE` (default
 `site-a`). The name must match a directory under `clusters/` in homelab-apps:
-Terraform passes it to the bootstrap chart as `cluster`, which picks that
+Terraform passes it to the root Application as `cluster`, which picks that
 site's values and which apps run there.
 
 | | site-a | other sites, e.g. site-b |

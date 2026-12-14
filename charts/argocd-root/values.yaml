@@ -1,0 +1,5 @@
+# All set by Terraform (helm_release.argocd_root in main.tf).
+repoURL: ""
+revision: HEAD
+cluster: ""
+sshPrivateKey: ""

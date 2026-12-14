@@ -1,0 +1,6 @@
+apiVersion: v2
+name: argocd-root
+description: Hands a fresh Argo CD its repo credentials and the root Application that syncs bootstrap/ from the homelab-apps repo
+# Bump on every change: the Helm provider only upgrades a local chart when its
+# version changes.
+version: 0.1.0

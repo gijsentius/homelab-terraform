@@ -27,10 +27,6 @@ locals {
 
   # SSH URL derived from the repo variable — ArgoCD uses this to clone
   argocd_repo_url = var.argocd_github_repo != "" ? "git@github.com:${var.argocd_github_repo}.git" : ""
-
-  # Scratch directory the mono repo is cloned into on every apply — see
-  # terraform_data.homelab_apps_checkout below.
-  homelab_apps_checkout_dir = "${path.module}/.homelab-apps-checkout"
 }
 
 # ============================================================
@@ -422,7 +418,7 @@ resource "local_file" "talosconfig" {
 #
 # Terraform generates an ED25519 key pair. The public key is uploaded to GitHub
 # as a read-only deploy key (ArgoCD only needs to pull, never push). The private
-# key is passed into the bootstrap chart and stored as an ArgoCD repo Secret.
+# key is passed into charts/argocd-root and stored as an ArgoCD repo Secret.
 #
 # The private key lives only in Terraform state (gitignored and local).
 
@@ -444,19 +440,18 @@ resource "github_repository_deploy_key" "argocd" {
 # ArgoCD — installed directly from the upstream chart
 # ============================================================
 #
-# Installed on its own, separate from the AppProject/ApplicationSet below.
-# Reason: AppProject and ApplicationSet are instances of CRDs that this chart
-# installs. Helm sorts CRDs before custom resources within a single release,
+# Installed on its own, separate from the root Application below.
+# Reason: Application is an instance of a CRD that this chart installs. Helm sorts CRDs before custom resources within a single release,
 # but does not wait for the API server to finish registering a freshly-created
 # CRD before moving on to apply the rest — so creating the CRDs and instances
 # of them in one release races, and intermittently fails with "no matches for
 # kind" / CRD-not-found errors. Splitting into two Helm releases (this one,
-# then homelab_bootstrap below, depends_on-ed after it) gives the API server
+# then argocd_root below, depends_on-ed after it) gives the API server
 # time to register the CRDs before anything tries to use them.
 #
 # ignore_changes = all: this is a one-time bootstrap install. Once
-# infrastructure/argocd/ (in the mono repo) is picked up by the
-# ApplicationSet below, ArgoCD reconciles its own Helm release from git —
+# infrastructure/argocd/ (in the mono repo) is picked up by the ApplicationSet
+# (see argocd_root below), ArgoCD reconciles its own Helm release from git —
 # Terraform stops touching it after the initial create so the two don't fight.
 
 resource "helm_release" "argocd" {
@@ -484,51 +479,18 @@ resource "helm_release" "argocd" {
 }
 
 # ============================================================
-# homelab-apps checkout — cloned fresh from GitHub on every apply
+# argocd-root — repo credentials + the root Application
 # ============================================================
 #
-# helm_release.homelab_bootstrap needs the mono repo's apps/ chart on local
-# disk (the Helm provider doesn't support a bare git repo as a chart source).
-# Rather than assuming a manually-maintained sibling checkout exists next to
-# this repo — fragile across machines: directory naming has to match exactly,
-# a stale checkout silently serves outdated content, and gitignored local
-# artifacts (e.g. a vendored charts/ dir from a since-removed dependency) can
-# leak into the render — clone the repo into a scratch directory here instead.
+# A small local Helm chart (charts/argocd-root) that creates:
+#   1. The Argo CD repo credential Secret with the SSH deploy key
+#   2. The root Application 'bootstrap', which syncs bootstrap/ in the mono repo
+#      (AppProject + ApplicationSet)
 #
-# Auth: HTTPS with GITHUB_TOKEN (already required for the github provider
-# above), not SSH, so this doesn't depend on the host's SSH agent/keys.
-#
-# triggers_replace = [timestamp()]: re-clone on every apply, so this always
-# deploys whatever is currently on argocd_repo_revision — the same freshness
-# ArgoCD's own git generator has, instead of tracking local filesystem state.
-
-resource "terraform_data" "homelab_apps_checkout" {
-  count = var.argocd_github_repo != "" ? 1 : 0
-
-  triggers_replace = [timestamp()]
-
-  provisioner "local-exec" {
-    command = <<-EOT
-      set -e
-      rm -rf "${local.homelab_apps_checkout_dir}"
-      git clone --quiet "https://x-access-token:$GITHUB_TOKEN@github.com/${var.argocd_github_repo}.git" \
-        "${local.homelab_apps_checkout_dir}"
-      git -C "${local.homelab_apps_checkout_dir}" checkout --quiet "${var.argocd_repo_revision}"
-    EOT
-  }
-}
-
-# ============================================================
-# homelab-bootstrap — repo credentials + AppProject + ApplicationSet
-# ============================================================
-#
-# A Helm release that creates:
-#   1. The ArgoCD repo credential Secret with the SSH deploy key
-#   2. The AppProject and ApplicationSet that discover the mono repo
-#
-# After this apply ArgoCD immediately begins syncing all infrastructure apps,
-# including infrastructure/argocd/ itself — from that point on ArgoCD manages
-# its own Helm release from git, not Terraform (see helm_release.argocd above).
+# The ApplicationSet then generates every other Application, including
+# infrastructure/argocd/, so Argo CD manages its own Helm release and its own
+# ApplicationSet from git. Terraform only touches this release again when the
+# repo, revision, site or deploy key changes.
 #
 # Access ArgoCD while it bootstraps:
 #   kubectl port-forward svc/argocd-server -n argocd 8080:443 --kubeconfig kubeconfig
@@ -536,15 +498,14 @@ resource "terraform_data" "homelab_apps_checkout" {
 #   kubectl get secret argocd-initial-admin-secret -n argocd \
 #     --kubeconfig kubeconfig -o jsonpath="{.data.password}" | base64 -d
 
-resource "helm_release" "homelab_bootstrap" {
+resource "helm_release" "argocd_root" {
   count = var.argocd_github_repo != "" ? 1 : 0
 
-  name             = "homelab-bootstrap"
-  chart            = "${local.homelab_apps_checkout_dir}/apps"
-  namespace        = "argocd"
-  create_namespace = true
-  wait             = true
-  timeout          = 600
+  name      = "argocd-root"
+  chart     = "${path.module}/charts/argocd-root"
+  namespace = "argocd"
+  wait      = true
+  timeout   = 600
 
   set {
     name  = "repoURL"
@@ -571,8 +532,22 @@ resource "helm_release" "homelab_bootstrap" {
   depends_on = [
     helm_release.argocd,
     github_repository_deploy_key.argocd,
-    terraform_data.homelab_apps_checkout,
   ]
+}
+
+# The old homelab-bootstrap release installed the mono repo's apps/ chart from
+# a local clone, so every change to it needed a 'tofu apply'. Argo CD now
+# syncs that chart (bootstrap/) itself. Forget the release instead of
+# destroying it: 'helm uninstall' would delete the ApplicationSet and with it
+# every Application. Clean up its leftovers by hand, see the README
+# ("Migrating to the root Application"). Drop these blocks once every site's
+# state has been applied with them.
+removed {
+  from = helm_release.homelab_bootstrap
+}
+
+removed {
+  from = terraform_data.homelab_apps_checkout
 }
 
 # ============================================================

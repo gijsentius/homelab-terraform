@@ -12,10 +12,11 @@ Terraform project that provisions a homelab Kubernetes cluster on Proxmox using 
 The cluster will run **Crossplane**, **Backstage**, and **ArgoCD** to manage all homelab resources.
 
 Terraform also bootstraps **ArgoCD** itself: it generates a read-only GitHub deploy key,
-uploads it to your mono repo, clones the repo fresh into `.homelab-apps-checkout/` (via
-`GITHUB_TOKEN`, on every apply), and installs ArgoCD plus an AppProject/ApplicationSet
-that discovers apps in that repo, using the chart at `apps/` in the clone. This step is
-optional and only runs when `argocd_github_repo` is set.
+uploads it to your mono repo, and installs ArgoCD plus `charts/argocd-root`: the repo
+credential Secret and one root Application that syncs the mono repo's `bootstrap/` chart
+(AppProject + ApplicationSet). From then on Argo CD manages itself and its ApplicationSet
+from git; changes to `bootstrap/` need no `tofu apply`. This step is optional and only
+runs when `argocd_github_repo` is set.
 
 Terraform also creates the `operator-oauth` Secret that `tailscale-operator` (one of the
 apps ArgoCD discovers) needs — the mono repo can't hold real OAuth credentials, so
@@ -54,10 +55,8 @@ scripts/
   tofu.sh                        # Runs tofu via `sops exec-env secrets.enc.yaml` + GITHUB_TOKEN from gh
   fritzbox-reserve-ips.sh        # Optional, standalone (not run by Terraform): create
                                   # FRITZ!Box DHCP reservations from fritzbox-reservations.txt
-
-.homelab-apps-checkout/          # Gitignored — mono repo cloned fresh here on every apply
-                                  # by terraform_data.homelab_apps_checkout; not a sibling dir
-                                  # you maintain yourself, don't rely on its contents persisting
+charts/
+  argocd-root/                   # Local chart: Argo CD repo Secret + root Application
 ```
 
 ## Talos config workflow
@@ -168,10 +167,8 @@ For Tailscale at the OS level: also add `siderolabs/tailscale`
 `terraform.tfstate`, the same trust model as the Proxmox token and the ArgoCD deploy
 key's private key.
 
-`.homelab-apps-checkout/` (gitignored) holds a fresh clone of the mono repo, re-cloned on
-every apply by `terraform_data.homelab_apps_checkout` — never edit it by hand, it's
-overwritten on the next apply. Requires `GITHUB_TOKEN` to be set (same one the `github`
-provider needs) with read access to `argocd_github_repo`.
+`charts/argocd-root/` is a local chart: bump its `version` on every change, or the Helm
+provider won't upgrade the release.
 
 The Tailscale OAuth client ID/secret also come from `secrets.enc.yaml`.
 `terraform.tfstate` stores their values too.

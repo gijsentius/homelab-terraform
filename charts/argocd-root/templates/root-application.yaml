@@ -1,0 +1,38 @@
+# The one Application Terraform creates. It syncs bootstrap/ in the
+# homelab-apps repo (AppProject + ApplicationSet), and the ApplicationSet
+# generates every other Application, Argo CD's own included. From here on,
+# changes to bootstrap/ only need a git push.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bootstrap
+  namespace: argocd
+  # No resources-finalizer on purpose: deleting this Application must never
+  # take the ApplicationSet (and with it every Application) along.
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.revision | quote }}
+    path: bootstrap
+    helm:
+      releaseName: homelab-bootstrap
+      valuesObject:
+        repoURL: {{ .Values.repoURL | quote }}
+        revision: {{ .Values.revision | quote }}
+        cluster: {{ required "cluster is required" .Values.cluster | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m
+    syncOptions:
+      - ServerSideApply=true
