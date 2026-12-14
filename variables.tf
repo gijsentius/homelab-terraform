@@ -249,8 +249,8 @@ variable "argocd_github_repo" {
 
     Leave empty to skip all GitHub and ArgoCD setup.
   EOT
-  type    = string
-  default = ""
+  type        = string
+  default     = ""
 }
 
 variable "argocd_repo_revision" {
